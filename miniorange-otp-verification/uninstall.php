@@ -13,6 +13,9 @@ if ( ! defined( 'WP_UNINSTALL_PLUGIN' ) ) {
 
 	do_action( 'mo_otp_verification_delete_addon_options' );
 
+	global $wpdb;
+	$wpdb->query( $wpdb->prepare( "DELETE FROM {$wpdb->options} WHERE option_name LIKE %s", $wpdb->esc_like( '_mo_otp_sess_' ) . '%' ) ); // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching
+
 	delete_site_option( 'mo_customer_validation_admin_email' );
 	delete_site_option( 'mo_customer_validation_company_name' );
 	delete_site_option( 'mo_customer_validation_first_name' );

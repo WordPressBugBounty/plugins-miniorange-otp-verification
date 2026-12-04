@@ -25,6 +25,7 @@ use OTP\Helper\Templates\DefaultPopup;
 use OTP\Traits\Instance;
 use ReflectionException;
 use WC_Checkout;
+use Automattic\WooCommerce\StoreApi\Exceptions\RouteException;
 use WP_Error;
 
 /**
@@ -42,6 +43,8 @@ if ( ! class_exists( 'MoWCCheckoutNew' ) ) {
 	class MoWCCheckoutNew extends FormHandler implements IFormHandler {
 
 		use Instance;
+
+		const ORDER_OTP_META = '_mo_wc_otp_status';
 
 		/**
 		 * Enabled default address on the WooCommerce Checkout Form.
@@ -148,7 +151,8 @@ if ( ! class_exists( 'MoWCCheckoutNew' ) ) {
 			add_action( "wp_ajax_nopriv_{$this->validate_otp_action}", array( $this, 'process_form_and_validate_otp' ) );
 
 			add_action( 'wp_enqueue_scripts', array( $this, 'enqueue_script_on_page' ) );
-			add_action( 'woocommerce_store_api_checkout_order_processed', array( $this, 'my_custom_checkout_field_process' ), 99, 1 );
+			add_action( 'woocommerce_store_api_checkout_update_order_from_request', array( $this, 'my_custom_checkout_field_process' ), 99, 2 );
+			add_action( 'woocommerce_before_pay_action', array( $this, 'validate_order_pay' ), 10, 1 );
 		}
 
 		/**
@@ -431,37 +435,48 @@ if ( ! class_exists( 'MoWCCheckoutNew' ) ) {
 		/**
 		 * Process the checkout form being submitted. Validate if
 		 * OTP has been sent and the form has been submitted with an OTP.
+		 * Runs before the order leaves the checkout-draft status.
 		 *
-		 * @param object $order The details submitted by the form.
+		 * @param object                $order   The order being placed.
+		 * @param \WP_REST_Request|null $request The Store API request.
+		 * @throws RouteException When OTP verification is missing or does not match.
 		 */
-		public function my_custom_checkout_field_process( $order ) {
+		public function my_custom_checkout_field_process( $order, $request = null ) {
+			if ( $request instanceof \WP_REST_Request && 'POST' !== $request->get_method() ) {
+				return;
+			}
 			$order_details    = $order->get_data();
 			$billing_details  = $order_details['billing'];
 			$shipping_details = $order_details['shipping'];
 			$payment_method   = $order_details['payment_method'];
 
 			if ( ! $this->is_payment_verification_needed( $payment_method ) ) {
+				$order->update_meta_data( self::ORDER_OTP_META, 'skipped' );
 				return;
 			}
 
-			$message = $this->handle_otp_token_submitted( $billing_details, $shipping_details ) ? $this->handle_otp_token_submitted( $billing_details, $shipping_details ) : null;
+			$message = $this->handle_otp_token_submitted( $billing_details, $shipping_details );
 			if ( ! empty( $message ) ) {
-				if ( function_exists( 'WC' ) ) {
-					$notices = WC()->session->get( 'wc_notices', array() );
-				}
-
 				$message = apply_filters( 'woocommerce_add_error', $message );
-				if ( ! empty( $message ) ) {
-					$notices['error'][] = array(
-						'notice' => $message,
-						'data'   => $order,
-					);
-				}
-				if ( function_exists( 'WC' ) ) {
-					return WC()->session->set( 'wc_notices', $notices );
-				}
-			} else {
-				$this->unset_otp_session_variables();
+				throw new RouteException( 'mo_otp_verification_required', esc_html( wp_strip_all_tags( $message ) ), 400 );
+			}
+			$order->update_meta_data( self::ORDER_OTP_META, 'verified' );
+			$this->unset_otp_session_variables();
+		}
+
+		/**
+		 * Blocks paying for a block-checkout order with an OTP-protected payment
+		 * method when that order was placed without OTP verification.
+		 *
+		 * @param \WC_Order $order The order being paid for.
+		 */
+		public function validate_order_pay( $order ) {
+			if ( ! $order instanceof \WC_Order || 'skipped' !== $order->get_meta( self::ORDER_OTP_META ) ) {
+				return;
+			}
+			$payment_method = isset( $_POST['payment_method'] ) ? sanitize_text_field( wp_unslash( $_POST['payment_method'] ) ) : ''; // phpcs:ignore WordPress.Security.NonceVerification.Missing -- WooCommerce verifies the pay-order nonce before this action.
+			if ( $this->is_payment_verification_needed( $payment_method ) ) {
+				wc_add_notice( MoMessages::showMessage( MoMessages::ENTER_VERIFY_CODE ), 'error' );
 			}
 		}
 

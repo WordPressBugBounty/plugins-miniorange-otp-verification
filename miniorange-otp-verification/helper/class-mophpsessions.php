@@ -27,6 +27,11 @@ if ( ! class_exists( 'MoPHPSessions' ) ) {
 	class MoPHPSessions implements IMoSessions {
 
 		/**
+		 * Option name prefix of OTP session values kept in the database store.
+		 */
+		const DB_STORE_PREFIX = '_mo_otp_sess_';
+
+		/**
 		 * Resolved storage type for the current request (SESSION or TRANSIENT when using AUTO/fallback).
 		 *
 		 * @var string|null
@@ -327,7 +332,9 @@ if ( ! class_exists( 'MoPHPSessions' ) ) {
 			 *
 			 * @param string $storage_type SESSION or TRANSIENT.
 			 */
-			return (string) \apply_filters( 'mo_otp_storage_type', self::$resolved_type );
+			$filtered            = strtoupper( (string) \apply_filters( 'mo_otp_storage_type', self::$resolved_type ) );
+			self::$resolved_type = in_array( $filtered, array( 'SESSION', 'TRANSIENT' ), true ) ? $filtered : self::$resolved_type;
+			return self::$resolved_type;
 		}
 
 		/**
@@ -446,6 +453,107 @@ if ( ! class_exists( 'MoPHPSessions' ) ) {
 		}
 
 		/**
+		 * With an external object cache, transients live only in that cache; keep OTP session data in the database instead.
+		 *
+		 * @return bool
+		 */
+		private static function use_db_store() {
+			return \function_exists( 'wp_using_ext_object_cache' ) && \wp_using_ext_object_cache();
+		}
+
+		/**
+		 * Option name used for one OTP session value in the database store.
+		 *
+		 * @param string $name Transient-style name.
+		 * @return string
+		 */
+		private static function db_store_name( $name ) {
+			return self::DB_STORE_PREFIX . md5( $name );
+		}
+
+		/**
+		 * Writes an OTP session value straight to the options table, bypassing the object cache.
+		 *
+		 * @param string $name Transient-style name.
+		 * @param mixed  $val  Value.
+		 * @return bool
+		 */
+		private static function db_store_set( $name, $val ) {
+			global $wpdb;
+			if ( ! isset( $wpdb ) ) {
+				return false;
+			}
+			$expires = time() + 12 * \HOUR_IN_SECONDS;
+			// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Must bypass the object cache.
+			$done = $wpdb->replace(
+				$wpdb->options,
+				array(
+					'option_name'  => self::db_store_name( $name ),
+					'option_value' => $expires . '|' . \maybe_serialize( $val ),
+					'autoload'     => 'no',
+				),
+				array( '%s', '%s', '%s' )
+			);
+			if ( 0 === \wp_rand( 0, 49 ) ) {
+				self::db_store_cleanup();
+			}
+			return false !== $done;
+		}
+
+		/**
+		 * Reads an OTP session value from the database store.
+		 *
+		 * @param string $name Transient-style name.
+		 * @return mixed|null
+		 */
+		private static function db_store_get( $name ) {
+			global $wpdb;
+			if ( ! isset( $wpdb ) ) {
+				return null;
+			}
+			// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Must bypass the object cache.
+			$raw = $wpdb->get_var( $wpdb->prepare( "SELECT option_value FROM {$wpdb->options} WHERE option_name = %s", self::db_store_name( $name ) ) );
+			if ( null === $raw || false === strpos( $raw, '|' ) ) {
+				return null;
+			}
+			list( $expires, $payload ) = explode( '|', $raw, 2 );
+			if ( (int) $expires < time() ) {
+				self::db_store_delete( $name );
+				return null;
+			}
+			return \maybe_unserialize( $payload );
+		}
+
+		/**
+		 * Deletes an OTP session value from the database store.
+		 *
+		 * @param string $name Transient-style name.
+		 * @return void
+		 */
+		private static function db_store_delete( $name ) {
+			global $wpdb;
+			if ( ! isset( $wpdb ) ) {
+				return;
+			}
+			// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Must bypass the object cache.
+			$wpdb->delete( $wpdb->options, array( 'option_name' => self::db_store_name( $name ) ), array( '%s' ) );
+		}
+
+		/**
+		 * Removes expired OTP session values from the database store.
+		 *
+		 * @return void
+		 */
+		public static function db_store_cleanup() {
+			global $wpdb;
+			if ( ! isset( $wpdb ) ) {
+				return;
+			}
+			// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Expired rows of this plugin's own store.
+			$wpdb->query( $wpdb->prepare( "DELETE FROM {$wpdb->options} WHERE option_name LIKE %s AND CAST( SUBSTRING_INDEX( option_value, '|', 1 ) AS UNSIGNED ) < %d", $wpdb->esc_like( self::DB_STORE_PREFIX ) . '%', time() ) );
+		}
+
+		/**
 		 * Whether WordPress cookie constants are available for setcookie().
 		 *
 		 * @return bool
@@ -495,6 +603,9 @@ if ( ! class_exists( 'MoPHPSessions' ) ) {
 						return false;
 					}
 					$transient_name = 'mo_otp_' . $transient_key . $key;
+					if ( self::use_db_store() ) {
+						return self::db_store_set( $transient_name, $val );
+					}
 					if ( false !== \set_site_transient( $transient_name, $val, 12 * \HOUR_IN_SECONDS ) ) {
 						return true;
 					}
@@ -544,6 +655,9 @@ if ( ! class_exists( 'MoPHPSessions' ) ) {
 						return null;
 					}
 					$transient_key = \sanitize_text_field( \wp_unslash( $_COOKIE['transient_key'] ) );
+					if ( self::use_db_store() ) {
+						return self::db_store_get( 'mo_otp_' . $transient_key . $key );
+					}
 					$value         = \get_site_transient( 'mo_otp_' . $transient_key . $key );
 					return ( false === $value ) ? null : $value;
 				case 'COOKIE':
@@ -585,6 +699,9 @@ if ( ! class_exists( 'MoPHPSessions' ) ) {
 				case 'TRANSIENT':
 					if ( ! empty( $_COOKIE['transient_key'] ) ) {
 						$transient_key = \sanitize_text_field( \wp_unslash( $_COOKIE['transient_key'] ) );
+						if ( self::use_db_store() ) {
+							self::db_store_delete( 'mo_otp_' . $transient_key . $key );
+						}
 						\delete_site_transient( 'mo_otp_' . $transient_key . $key );
 					}
 					break;

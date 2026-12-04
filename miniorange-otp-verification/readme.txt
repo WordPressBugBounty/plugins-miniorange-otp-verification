@@ -5,7 +5,7 @@ Tags: OTP, OTP Login, SMS Notifications, Phone Verification, Email Verification
 Requires at least: 4.7.0
 Tested up to: 7.1
 Requires PHP: 5.3.0
-Stable tag: 5.6.3
+Stable tag: 5.7.0
 License: Expat
 License URI: https://plugins.miniorange.com/mit-license
 
@@ -280,6 +280,11 @@ Please mail us at **otpsupport@xecurify.com/info@xecurify.com**. You can also su
 8. OTP Verification Plugin Settings
 
 == Changelog ==
+= 5.7.0 =
+* Minor security fixes.
+* Fixed the Ultimate Member password reset form not opening the set new password page after OTP verification.
+* Fixed OTP verification failing ("The username field is empty" on login) on sites with an external object cache that does not keep data between requests.
+
 = 5.6.3 =
 * Security fix: OTP login state is now kept in a single server-chosen storage and bound to the user it was started for.
 * Security fix: WordPress Login no longer discards errors from other login security checks (captcha, login lockout).
@@ -421,6 +426,9 @@ For older changelog entries, please see the [additional changelog.txt file](http
 
 
 == Upgrade Notice ==
+= 5.7.0 =
+* Minor security fixes, an Ultimate Member password reset fix and a fix for OTP verification on sites with an object cache. Recommended update.
+
 = 5.6.3 =
 * Security fixes for OTP login. Upgrade strongly recommended for all sites.
 

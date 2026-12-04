@@ -36,20 +36,14 @@ if ( ! class_exists( 'MoSecurityHelper' ) ) {
 		const COUNTING_WINDOW_SECONDS = 900; // 15 minutes (15 * 60)
 
 		/**
-		 * Whether the current OTP flow belongs to a logged-in WordPress user.
+		 * Whether the current OTP flow is a WordPress login flow.
 		 *
 		 * @return bool
 		 */
 		public static function mosp_login_destination_is_bound() {
-			$login_user = MoPHPSessions::get_session_var( 'login_user_mo' );
-			if ( empty( $login_user ) ) {
-				return false;
-			}
-			$user = get_user_by( 'login', $login_user );
-			if ( ! $user && is_email( $login_user ) ) {
-				$user = get_user_by( 'email', $login_user );
-			}
-			return $user instanceof \WP_User;
+			$login_user    = MoPHPSessions::get_session_var( 'login_user_mo' );
+			$bound_user_id = (int) MoPHPSessions::get_session_var( 'mo_otp_bound_user_id' );
+			return ! empty( $login_user ) || $bound_user_id > 0;
 		}
 
 		/**

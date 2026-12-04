@@ -17,6 +17,8 @@ if ( ! defined( 'ABSPATH' ) ) {
 	exit;
 }
 
+use OTP\Helper\MoUtility;
+
 /**
  * Registers customization abilities for popup templates and OTP messages.
  */
@@ -176,8 +178,7 @@ class MoCustomizationAbilities {
 						unset( $stored[ $key ] );
 						$msg = $key . ' template reset to plugin default.';
 					} else {
-						// Prevents stored XSS via custom popup HTML.
-						$stored[ $key ] = preg_replace( '/<script\b[^>]*>.*?<\/script>/is', '', (string) $html );
+						$stored[ $key ] = MoUtility::mo_sanitize_popup_template( (string) $html );
 						$msg            = $key . ' template updated successfully.';
 					}
 

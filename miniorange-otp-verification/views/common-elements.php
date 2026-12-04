@@ -227,7 +227,7 @@ function miniorange_site_otp_validation_form( $user_login, $user_email, $phone_n
 	$html_content = mo_allow_otp_scripts_only( $html_content );
 
 	$decoded = htmlspecialchars_decode( $html_content );
-	$decoded = wp_kses( $decoded, MoUtility::mo_popup_html_kses_allowed() );
+	$decoded = MoUtility::mo_strip_unsafe_popup_markup( wp_kses( $decoded, MoUtility::mo_popup_html_kses_allowed() ) );
 	/**
 	 * Filter popup HTML after the final wp_kses (e.g. inject trusted link markup that must not be stripped by KSES).
 	 *
@@ -248,7 +248,7 @@ function miniorange_site_otp_validation_form( $user_login, $user_email, $phone_n
 		ob_end_clean();
 	}
 	// Re-apply same allowlist as above so PHPCS sees an explicit escape; trusted fragments from mo_otp_validation_popup_html_after_kses must stay in this set.
-	echo wp_kses( $decoded, MoUtility::mo_popup_html_kses_allowed() );
+	echo wp_kses( MoUtility::mo_strip_unsafe_popup_markup( $decoded ), MoUtility::mo_popup_html_kses_allowed() );
 	$default_popup_handler->getCatchyRequiredScripts();
 	exit();
 }
@@ -307,7 +307,7 @@ function miniorange_verification_user_choice( $user_login, $user_email, $phone_n
 	}
 	$user_choice_popup = UserChoicePopup::instance();
 	$htmlcontent       = apply_filters( 'mo_template_build', '', $user_choice_popup->get_template_key(), $message, $otp_type, true );
-	echo wp_kses( htmlspecialchars_decode( $htmlcontent ), MoUtility::mo_popup_html_kses_allowed() );
+	echo wp_kses( MoUtility::mo_strip_unsafe_popup_markup( htmlspecialchars_decode( $htmlcontent ) ), MoUtility::mo_popup_html_kses_allowed() );
 	exit();
 }
 
@@ -351,7 +351,7 @@ function mo_external_phone_validation_form( $go_back_url, $user_email, $message 
 	wp_print_scripts( 'jquery' );
 	mo_register_email_fallback_script();
 	wp_print_scripts( 'mo-email-fallback' );
-	echo wp_kses( htmlspecialchars_decode( $htmlcontent ), MoUtility::mo_popup_html_kses_allowed() );
+	echo wp_kses( MoUtility::mo_strip_unsafe_popup_markup( htmlspecialchars_decode( $htmlcontent ) ), MoUtility::mo_popup_html_kses_allowed() );
 	exit();
 }
 

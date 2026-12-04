@@ -45,6 +45,66 @@ if ( ! class_exists( 'MoUtility' ) ) {
 		}
 
 		/**
+		 * Decodes HTML entities, then applies the popup tag allowlist and removes unsafe markup.
+		 *
+		 * @param string $template popup template HTML.
+		 * @return string
+		 */
+		public static function mo_sanitize_popup_template( $template ) {
+			$template = (string) $template;
+			for ( $i = 0; $i < 3; $i++ ) {
+				$decoded = htmlspecialchars_decode( $template, ENT_QUOTES );
+				if ( $decoded === $template ) {
+					break;
+				}
+				$template = $decoded;
+			}
+			return self::mo_strip_unsafe_popup_markup( wp_kses( $template, self::mo_allow_popup_tags() ) );
+		}
+
+		/**
+		 * Removes event handlers, refresh meta tags and form actions that the popup templates do not use.
+		 *
+		 * @param string $template popup template HTML.
+		 * @return string
+		 */
+		public static function mo_strip_unsafe_popup_markup( $template ) {
+			if ( ! is_string( $template ) || '' === $template ) {
+				return $template;
+			}
+			$allowed_onclick = array( '', '{{GO_BACK_ACTION_CALL}}', 'mo_validation_goback();', 'mo_validation_goback()', 'mo_otp_verification_resend()', 'mo_otp_verification_resend();' );
+			return preg_replace_callback(
+				'#<([a-zA-Z][a-zA-Z0-9-]*)(\s[^>]*)?>#',
+				function ( $tag ) use ( $allowed_onclick ) {
+					$name  = strtolower( $tag[1] );
+					$attrs = isset( $tag[2] ) ? $tag[2] : '';
+					if ( '' === $attrs ) {
+						return $tag[0];
+					}
+					if ( 'meta' === $name && preg_match( '#\shttp-equiv\s*=#i', $attrs ) && ! preg_match( '#\shttp-equiv\s*=\s*(["\']?)X-UA-Compatible\1(?=[\s/]|$)#i', $attrs ) ) {
+						return '';
+					}
+					$attrs = preg_replace_callback(
+						'#\s(on[a-z]+)\s*=\s*("[^"]*"|\'[^\']*\'|[^\s>]+)#i',
+						function ( $attr ) use ( $allowed_onclick ) {
+							$value = trim( trim( $attr[2], '"\'' ) );
+							if ( 'onclick' === strtolower( $attr[1] ) && in_array( $value, $allowed_onclick, true ) ) {
+								return $attr[0];
+							}
+							return '';
+						},
+						$attrs
+					);
+					if ( 'form' === $name ) {
+						$attrs = preg_replace( '#\saction\s*=\s*("[^"]*"|\'[^\']*\'|[^\s>]+)#i', ' action=""', $attrs );
+					}
+					return '<' . $tag[1] . $attrs . '>';
+				},
+				$template
+			);
+		}
+
+		/**
 		 * Sanitizing array
 		 *
 		 * @param array $data data array to be sanitized.

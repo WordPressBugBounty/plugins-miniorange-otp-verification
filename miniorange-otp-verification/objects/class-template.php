@@ -188,10 +188,7 @@ if ( ! class_exists( 'Template' ) ) {
 				wp_send_json( MoUtility::create_json( '', MoConstants::ERROR_JSON_TYPE ) );
 			}
 			$template = isset( $_POST[ $editor_id ] )
-				? wp_kses(
-					wp_unslash( $_POST[ $editor_id ] ),
-					MoUtility::mo_allow_popup_tags()
-				)
+				? MoUtility::mo_sanitize_popup_template( wp_unslash( $_POST[ $editor_id ] ) ) // phpcs:ignore WordPress.Security.ValidatedSanitizedInput.InputNotSanitized -- Sanitized by MoUtility::mo_sanitize_popup_template().
 				: '';
 			$this->validateRequiredFields( $template );
 			$from_both     = false;
@@ -230,7 +227,7 @@ if ( ! class_exists( 'Template' ) ) {
 			if ( ! isset( $_POST[ $this->get_template_editor_id() ] ) ) {
 				wp_send_json( MoUtility::create_json( '', MoConstants::ERROR_JSON_TYPE ) );
 			}
-			$template = wp_kses( wp_unslash( $_POST[ $this->get_template_editor_id() ] ), MoUtility::mo_allow_popup_tags() );
+			$template = MoUtility::mo_sanitize_popup_template( wp_unslash( $_POST[ $this->get_template_editor_id() ] ) ); // phpcs:ignore WordPress.Security.ValidatedSanitizedInput.InputNotSanitized -- Sanitized by MoUtility::mo_sanitize_popup_template().
 			$this->validateRequiredFields( $template );
 			$email_templates = maybe_unserialize( get_mo_option( 'custom_popups' ) );
 			if ( ! is_array( $email_templates ) ) {
@@ -313,7 +310,7 @@ if ( ! class_exists( 'Template' ) ) {
 			}
 			$email_templates = maybe_unserialize( get_mo_option( 'custom_popups' ) );
 			if ( is_array( $email_templates ) && isset( $email_templates[ $this->get_template_key() ] ) ) {
-				$template = $email_templates[ $this->get_template_key() ];
+				$template = MoUtility::mo_sanitize_popup_template( $email_templates[ $this->get_template_key() ] );
 			}
 			return $this->parse( $template, $message, $otp_type, $from_both );
 		}

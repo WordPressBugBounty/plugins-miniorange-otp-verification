@@ -109,6 +109,13 @@ if ( ! class_exists( 'FormActionHandler' ) ) {
 					add_filter( 'is_ajax_form', '__return_true' );
 				}
 			}
+			$bound_user_id = (int) MoPHPSessions::get_session_var( 'mo_otp_bound_user_id' );
+			$is_login_flow = in_array( MoPHPSessions::get_session_var( 'form_session_var' ), array( FormSessionVars::WP_LOGIN_REG_PHONE, FormSessionVars::WP_DEFAULT_LOGIN ), true );
+			if ( $is_login_flow && $bound_user_id > 0 && ! empty( $user_email ) ) {
+				$bound_user = get_userdata( $bound_user_id );
+				$user_email = $bound_user ? $bound_user->user_email : '';
+				MoPHPSessions::add_session_var( 'user_email', $user_email );
+			}
 			$user_login       = sanitize_user( MoPHPSessions::get_session_var( 'user_login' ), true );
 			$phone_number     = MoUtility::process_phone_number( MoPHPSessions::get_session_var( 'phone_number_mo' ) );
 			$extra_data       = MoPHPSessions::get_session_var( 'extra_data' );
